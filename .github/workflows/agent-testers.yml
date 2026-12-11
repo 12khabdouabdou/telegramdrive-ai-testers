@@ -249,7 +249,7 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      max-parallel: 10   # model usage: see "Costs and limits" in the README
+      max-parallel: 3   # NVIDIA free tier rate limits; batch personas
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.android) }}
     steps:
@@ -261,6 +261,31 @@ jobs:
         env: { ARTIFACT_PASSPHRASE: "${{ secrets.ARTIFACT_PASSPHRASE }}" }
         run: openssl enc -d -aes-256-cbc -pbkdf2 -in app.apk.enc -out app.apk -pass env:ARTIFACT_PASSPHRASE
       - run: pip install -q pillow && npm install -g --silent @anthropic-ai/claude-code
+
+      # Hosted NVIDIA NIM is OpenAI-compatible only (no /v1/messages). LiteLLM
+      # translates Claude Code's Anthropic traffic to NVIDIA's API on the runner.
+      - name: NVIDIA NIM proxy (LiteLLM)
+        if: inputs.llm_base_url == 'http://127.0.0.1:4000'
+        env:
+          NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_NIM_API_KEY }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: |
+          pip install -q 'litellm[proxy]==1.82.6'
+          cat > litellm.yaml <<'EOF'
+          model_list:
+            - model_name: kimi-k3.1-pro
+              litellm_params:
+                model: nvidia_nim/moonshotai/kimi-k3.1-pro
+                api_key: os.environ/NVIDIA_NIM_API_KEY
+          general_settings:
+            master_key: os.environ/LLM_API_KEY
+          EOF
+          nohup litellm --config litellm.yaml --port 4000 > litellm.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf -H "Authorization: Bearer $LLM_API_KEY" http://127.0.0.1:4000/health/liveliness && break
+            sleep 2
+          done
+          curl -sf -H "Authorization: Bearer $LLM_API_KEY" http://127.0.0.1:4000/health/liveliness || { echo "::error::LiteLLM proxy did not start"; tail -50 litellm.log; exit 1; }
 
       # The emulator resolves DNS through the host (-dns-server 127.0.0.1):
       # dnsmasq answers 0.0.0.0 for blocked hosts, iptables drops their real IPs.
@@ -341,6 +366,7 @@ jobs:
           MODEL: ${{ inputs.model }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
           LLM_API_KEY: ${{ (inputs.replay_traces == '' || inputs.repair != '') && secrets.LLM_API_KEY || '' }}
+          CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "1"
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           RECORD_VIDEO: ${{ inputs.record_video }}
           REPLAY_PATH: ${{ inputs.replay_path }}
