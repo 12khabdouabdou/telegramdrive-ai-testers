@@ -93,6 +93,7 @@ permissions:
   contents: read
   actions: read
   issues: read   # bug_report: read the issue to reproduce
+  models: read   # github.token can call GitHub Models (free tier)
 
 jobs:
   plan:
@@ -274,13 +275,31 @@ jobs:
         if: inputs.llm_base_url == 'http://127.0.0.1:4000'
         env:
           NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_NIM_API_KEY }}
+          GITHUB_MODELS_KEY: ${{ github.token }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           MODEL: ${{ inputs.model }}
         run: |
           command -v python && python --version
           python -m pip install -q 'litellm[proxy]==1.82.6'
           command -v litellm
-          cat > litellm.yaml <<EOF
+          # GitHub Models (openai/gpt-*, o*) route to models.github.ai with the
+          # workflow token (needs the models: read permission); everything else
+          # goes to NVIDIA NIM with its key.
+          case "$MODEL" in
+            gpt-*|o1*|o3*|o4-*)
+              cat > litellm.yaml <<EOF
+          model_list:
+            - model_name: $MODEL
+              litellm_params:
+                model: openai/$MODEL
+                api_base: https://models.github.ai/inference/
+                api_key: os.environ/GITHUB_MODELS_KEY
+          general_settings:
+            master_key: os.environ/LLM_API_KEY
+          EOF
+              ;;
+            *)
+              cat > litellm.yaml <<EOF
           model_list:
             - model_name: $MODEL
               litellm_params:
@@ -289,6 +308,8 @@ jobs:
           general_settings:
             master_key: os.environ/LLM_API_KEY
           EOF
+              ;;
+          esac
           nohup litellm --config litellm.yaml --port 4000 > litellm.log 2>&1 &
           for i in $(seq 1 60); do
             curl -sf -H "Authorization: Bearer $LLM_API_KEY" http://127.0.0.1:4000/health/liveliness && break
