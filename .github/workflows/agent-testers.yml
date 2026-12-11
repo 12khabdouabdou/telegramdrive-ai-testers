@@ -264,13 +264,21 @@ jobs:
 
       # Hosted NVIDIA NIM is OpenAI-compatible only (no /v1/messages). LiteLLM
       # translates Claude Code's Anthropic traffic to NVIDIA's API on the runner.
+      # Pinned to Python 3.12: litellm 1.82.6 breaks on 3.14 (asyncio import).
+      - name: Python 3.12 for the NIM proxy
+        if: inputs.llm_base_url == 'http://127.0.0.1:4000'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: NVIDIA NIM proxy (LiteLLM)
         if: inputs.llm_base_url == 'http://127.0.0.1:4000'
         env:
           NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_NIM_API_KEY }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
         run: |
-          pip install -q 'litellm[proxy]==1.82.6'
+          command -v python && python --version
+          python -m pip install -q 'litellm[proxy]==1.82.6'
+          command -v litellm
           cat > litellm.yaml <<'EOF'
           model_list:
             - model_name: kimi-k3.1-pro
