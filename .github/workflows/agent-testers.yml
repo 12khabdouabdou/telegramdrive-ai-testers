@@ -284,12 +284,14 @@ jobs:
           command -v litellm
           # GitHub Models (openai/gpt-*, o*) route to models.github.ai with the
           # workflow token (needs the models: read permission); everything else
-          # goes to NVIDIA NIM with its key.
+          # goes to NVIDIA NIM with its key. The agent always asks for the
+          # alias "claude-nim" (Claude Code refuses non-Claude model names;
+          # llm_env.sh registers the alias and rewrites MODEL to it).
           case "$MODEL" in
             gpt-*|o1*|o3*|o4-*)
               cat > litellm.yaml <<EOF
           model_list:
-            - model_name: $MODEL
+            - model_name: claude-nim
               litellm_params:
                 model: openai/$MODEL
                 api_base: https://models.github.ai/inference/
@@ -301,7 +303,7 @@ jobs:
             *)
               cat > litellm.yaml <<EOF
           model_list:
-            - model_name: $MODEL
+            - model_name: claude-nim
               litellm_params:
                 model: nvidia_nim/$MODEL
                 api_key: os.environ/NVIDIA_NIM_API_KEY

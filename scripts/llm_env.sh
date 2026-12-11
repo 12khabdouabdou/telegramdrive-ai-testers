@@ -24,6 +24,15 @@ if [ -n "${LLM_BASE_URL:-}" ]; then
   esac
   export ANTHROPIC_BASE_URL="${LLM_BASE_URL%/}" ANTHROPIC_AUTH_TOKEN="$LLM_API_KEY" ANTHROPIC_API_KEY=""
   unset CLAUDE_CODE_OAUTH_TOKEN
+  # Claude Code (2026 builds) refuses any --model it does not recognize as a
+  # Claude id: the agent exits with [claude-code:unrecognized_model] before the
+  # first API call. The local LiteLLM proxy therefore serves the provider's
+  # model under the alias "claude-nim" (workflow: NVIDIA NIM proxy step), and we
+  # register that alias here and rewrite MODEL to it for --model and the slots.
+  if [ "${MODEL#claude-}" = "$MODEL" ]; then
+    export ANTHROPIC_CUSTOM_MODEL_OPTION="claude-nim"
+    export MODEL="claude-nim"
+  fi
   # Claude Code also sends small background requests (titles, summaries) to its
   # "haiku" slot: the provider only knows MODEL, so every slot uses it
   for v in ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL \
